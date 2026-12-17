@@ -4,49 +4,43 @@ import Movie from '../components/Movie';
 import './Home.css';
 
 class Home extends React.Component {
-  state = {
-    isLoading: true,
-    movies: [],
-  };
-  getMovies = async () => {
-    const {
-      data: {
-        data: { movies },
-      },
-    } = await axios.get(
-      'https://yts.lt/api/v2/list_movies.json?sort_by=rating',
-    );
-    this.setState({ movies, isLoading: false });
-  };
-  componentDidMount() {
-    this.getMovies();
+  state = { movies: null, failed: false };
+
+  async componentDidMount() {
+    this.request = new AbortController();
+    const { signal } = this.request;
+    try {
+      const { data } = await axios.get(
+        'https://yts.lt/api/v2/list_movies.json?sort_by=rating',
+        { signal },
+      );
+      const payload = data?.data;
+      const movies = Array.isArray(payload?.movies) ? payload.movies : null;
+      if (!movies && payload?.movie_count !== 0) throw new Error('Invalid movie list');
+      if (!signal.aborted) this.setState({ movies: movies ?? [] });
+    } catch {
+      if (!signal.aborted) this.setState({ failed: true });
+    }
   }
+
+  componentWillUnmount() {
+    this.request.abort();
+  }
+
   render() {
-    const { isLoading, movies } = this.state;
+    const { movies, failed } = this.state;
     return (
       <section className='container'>
-        {isLoading ? (
-          <div className='loader'>
-            <span className='loader__text'>Loading...</span>
-          </div>
-        ) : (
+        {failed ? <p role='alert'>Could not load movies.</p> : !movies ? (
+          <div className='loader'><span className='loader__text'>Loading...</span></div>
+        ) : movies.length ? (
           <div className='movies'>
-            {movies.map((movie) => {
-              console.log(movie);
-              return (
-                <Movie
-                  key={movie.id}
-                  id={movie.id}
-                  year={movie.year}
-                  title={movie.title}
-                  summary={movie.summary}
-                  poster={movie.medium_cover_image}
-                  genres={movie.genres}
-                />
-              );
-            })}
+            {movies.map(({ id, year, title, summary, medium_cover_image, genres }) => (
+              <Movie key={id} id={id} year={year} title={title} summary={summary}
+                poster={medium_cover_image} genres={genres} />
+            ))}
           </div>
-        )}
+        ) : <p role='status'>No movies found.</p>}
       </section>
     );
   }
